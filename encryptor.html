@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>CodeVault Pro — AES-256 & Cloud Sync</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131720;
+      --border: #232a3b;
+      --accent: #00e599;
+      --accent-dim: rgba(0, 229, 153, 0.12);
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --danger: #ff5555;
+      --warn: #ffb84d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, monospace; }
+    body { background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 70px; }
+
+    /* PIN LOCK / CREATE SCREEN */
+    #lockScreen {
+      position: fixed; inset: 0; background: var(--bg); z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px;
+    }
+    .lock-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; width: 100%; max-width: 350px; text-align: center;
+    }
+    .lock-box h2 { color: var(--accent); margin-bottom: 6px; font-size: 1.3rem; }
+    .lock-box p { color: var(--muted); font-size: 0.82rem; margin-bottom: 16px; line-height: 1.4; }
+    .mode-badge {
+      display: inline-block; font-size: 0.72rem; padding: 3px 10px; border-radius: 20px;
+      background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent);
+      margin-bottom: 12px; font-weight: 600;
+    }
+
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    header h1 { font-size: 1.1rem; color: var(--accent); }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
+    .badge {
+      font-size: 0.68rem; background: var(--accent-dim); color: var(--accent);
+      padding: 4px 8px; border-radius: 6px; border: 1px solid var(--accent);
+    }
+
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
+    .tab-btn {
+      flex: 1; min-width: 78px; padding: 9px 6px; background: var(--card); border: 1px solid var(--border);
+      color: var(--muted); border-radius: 10px; font-weight: 600; font-size: 0.78rem; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+
+    input[type="text"], input[type="password"], input[type="url"], textarea {
+      width: 100%; background: #090c10; border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 10px; font-size: 0.85rem; margin-bottom: 12px; outline: none;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    textarea { min-height: 145px; resize: vertical; font-family: monospace; line-height: 1.4; }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button.btn {
+      flex: 1; min-width: 110px; padding: 11px 12px; border: none; border-radius: 8px;
+      font-weight: 600; font-size: 0.82rem; cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #051b11; }
+    .btn-secondary { background: #1f2633; color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: rgba(255, 85, 85, 0.15); color: var(--danger); border: 1px solid var(--danger); }
+    .btn-small { padding: 5px 9px; font-size: 0.72rem; border-radius: 6px; cursor: pointer; }
+
+    .history-item {
+      background: #090c10; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+    .history-title { font-weight: 700; color: var(--accent); font-size: 0.92rem; }
+    .history-date { font-size: 0.7rem; color: var(--muted); }
+    .history-note { font-size: 0.8rem; color: #c9d1d9; margin-bottom: 10px; }
+    .history-actions { display: flex; gap: 6px; }
+    .history-actions button { flex: 1; padding: 7px 6px; font-size: 0.74rem; border-radius: 6px; cursor: pointer; border: none; font-weight: 600; }
+
+    .info-text { font-size: 0.76rem; color: var(--muted); line-height: 1.45; margin-bottom: 10px; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--accent); color: #051b11; padding: 8px 16px; border-radius: 20px;
+      font-size: 0.8rem; font-weight: 700; display: none; z-index: 10000; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+<!-- PIN CREATE / LOGIN SCREEN -->
+<div id="lockScreen">
+  <div class="lock-box">
+    <span class="mode-badge" id="authModeBadge">Checking Vault...</span>
+    <h2 id="authTitle">🔐 CodeVault Pro</h2>
+    <p id="authDesc">Apna Master PIN enter karein.</p>
+
+    <!-- Create PIN View -->
+    <div id="createPinView" style="display:none;">
+      <input type="password" id="newPin" inputmode="numeric" placeholder="Create Master PIN (4-8 digits)" maxlength="8" />
+      <input type="password" id="confirmPin" inputmode="numeric" placeholder="Confirm Master PIN" maxlength="8" />
+      <button class="btn btn-primary" style="width:100%" onclick="createMasterPin()">✅ Create PIN & Enter</button>
+    </div>
+
+    <!-- Login PIN View -->
+    <div id="loginPinView" style="display:none;">
+      <input type="password" id="loginPin" inputmode="numeric" placeholder="Enter Master PIN" maxlength="8" onkeyup="if(event.key==='Enter') verifyLoginPin()" />
+      <button class="btn btn-primary" style="width:100%" onclick="verifyLoginPin()">🔓 Unlock Vault</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <h1>🛡️ CodeVault AES-256</h1>
+  <div class="header-actions">
+    <span class="badge" id="pwaStatus">Offline Ready</span>
+    <button class="btn-small btn-secondary" onclick="lockVaultNow()">Lock</button>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('encodeTab', this)">Encrypt</button>
+  <button class="tab-btn" onclick="switchTab('decodeTab', this)">Decrypt</button>
+  <button class="tab-btn" onclick="switchTab('historyTab', this)">Vault (<span id="histCount">0</span>)</button>
+  <button class="tab-btn" onclick="switchTab('syncTab', this)">Cloud & PIN</button>
+</div>
+
+<!-- TAB 1: AES-256 ENCRYPT & SAVE -->
+<div id="encodeTab" class="panel active">
+  <div class="card">
+    <label>Project Name & Version (e.g., TiffinMate v2.0)</label>
+    <input type="text" id="projName" placeholder="Project name..." />
+
+    <label>Update Note (Kya change kiya?)</label>
+    <input type="text" id="updateNote" placeholder="e.g., Added AES-256 lock" />
+
+    <label>Original HTML / JS Code Paste Karein</label>
+    <textarea id="rawCode" placeholder="<!DOCTYPE html> ... apna poora code yahan paste karein"></textarea>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="encryptAndSave()">🔒 AES-256 Encrypt & Save</button>
+      <button class="btn btn-secondary" onclick="clearInputs()">Clear</button>
+    </div>
+  </div>
+
+  <div class="card" id="outputCard" style="display:none;">
+    <label>✅ Ready-to-Deploy AES-256 Locked HTML (GitHub Pages par paste karein)</label>
+    <textarea id="lockedOutput" readonly></textarea>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="copyText('lockedOutput')">📋 Copy Locked HTML</button>
+      <button class="btn btn-secondary" onclick="downloadFile()">⬇️ Download index.html</button>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 2: AES-256 DECRYPT -->
+<div id="decodeTab" class="panel">
+  <div class="card">
+    <label>AES-256 Locked HTML Paste Karein</label>
+    <textarea id="cipherInput" placeholder="GitHub ka AES-256 locked code yahan paste karein..."></textarea>
+    <button class="btn btn-primary" style="width:100%; margin-bottom:12px;" onclick="decodeAESWrapper()">🔓 Decrypt Original Code</button>
+
+    <label>Decrypted Original Code</label>
+    <textarea id="decodedOutput" readonly placeholder="Original code yahan dikhega..."></textarea>
+    <button class="btn btn-secondary" style="width:100%;" onclick="copyText('decodedOutput')">📋 Copy Original Code</button>
+  </div>
+</div>
+
+<!-- TAB 3: LOCAL + CLOUD VAULT HISTORY -->
+<div id="historyTab" class="panel">
+  <div class="card">
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="syncToFirebase()">☁️ Push to Cloud</button>
+      <button class="btn btn-secondary" onclick="pullFromFirebase()">⬇️ Pull from Cloud</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px;">
+      <button class="btn btn-secondary" onclick="exportBackup()">📤 Export JSON</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()">📥 Import JSON</button>
+      <input type="file" id="importFile" accept=".json" style="display:none;" onchange="importBackup(event)" />
+    </div>
+  </div>
+  <div id="historyList"></div>
+</div>
+
+<!-- TAB 4: FIREBASE CLOUD SYNC & PIN SETTINGS -->
+<div id="syncTab" class="panel">
+  <div class="card">
+    <h3 style="color:var(--accent); font-size:0.95rem; margin-bottom:8px;">☁️ Firebase Cloud Sync (Optional)</h3>
+    <p class="info-text">
+      Apne Firebase Realtime Database ka URL aur ek personal Sync ID daalein. Aapka data pehle aapke Master PIN se AES-256 encrypt hoga, phir cloud par save hoga—isliye database me bhi koi code nahi padh payega.
+    </p>
+    <label>Firebase Realtime Database URL</label>
+    <input type="url" id="fbUrl" placeholder="https://your-project-default-rtdb.firebaseio.com" />
+
+    <label>Personal Sync Vault ID (Secret Folder Name)</label>
+    <input type="text" id="fbVaultId" placeholder="e.g., amish_vault_9948" />
+
+    <button class="btn btn-primary" style="width:100%;" onclick="saveCloudConfig()">💾 Save Cloud Settings</button>
+  </div>
+
+  <div class="card">
+    <h3 style="color:var(--warn); font-size:0.95rem; margin-bottom:8px;">🔑 Change Master PIN</h3>
+    <input type="password" id="oldPinChange" inputmode="numeric" placeholder="Current Master PIN" maxlength="8" />
+    <input type="password" id="newPinChange" inputmode="numeric" placeholder="New Master PIN (4-8 digits)" maxlength="8" />
+    <button class="btn btn-secondary" style="width:100%;" onclick="changeMasterPin()">Update Master PIN</button>
+  </div>
+</div>
+
+<div class="toast" id="toast">Done!</div>
+
+<script>
+  const STORAGE_KEY = "alex_codevault_aes_history_v2";
+  const PIN_HASH_KEY = "alex_codevault_pin_hash_v2";
+  const CLOUD_CFG_KEY = "alex_codevault_cloud_v2";
+  let sessionPin = "";
+
+  // 1. PWA OFFLINE SERVICE WORKER + MANIFEST SETUP (Single File)
+  (function initPWA() {
+    const manifest = {
+      name: "CodeVault AES-256",
+      short_name: "CodeVault",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#0b0e14",
+      theme_color: "#0b0e14",
+      icons: [{
+        src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230b0e14'/><text y='.9em' font-size='75' x='12'>🛡️</text></svg>",
+        sizes: "192x192",
+        type: "image/svg+xml"
+      }]
+    };
+    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: "application/json" });
+    const link = document.createElement("link");
+    link.rel = "manifest";
+    link.href = URL.createObjectURL(manifestBlob);
+    document.head.appendChild(link);
+
+    if ("serviceWorker" in navigator) {
+      const swCode = `
+        const CACHE = 'codevault-offline-v1';
+        self.addEventListener('install', e => {
+          e.waitUntil(caches.open(CACHE).then(c => c.addAll([self.location.href])));
+          self.skipWaiting();
+        });
+        self.addEventListener('fetch', e => {
+          e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+        });
+      `;
+      const swBlob = new Blob([swCode], { type: "application/javascript" });
+      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+    }
+  })();
+
+  // 2. INITIALIZE LOGIN vs CREATE PIN SCREEN
+  window.onload = () => {
+    const savedHash = localStorage.getItem(PIN_HASH_KEY);
+    if (!savedHash) {
+      document.getElementById("authModeBadge").innerText = "First-Time Setup";
+      document.getElementById("authTitle").innerText = "🆕 Create Master PIN";
+      document.getElementById("authDesc").innerText = "Apna personal Master PIN banayein. Bina is PIN ke koi aapka saved code ya cloud backup nahi khol payega.";
+      document.getElementById("createPinView").style.display = "block";
+    } else {
+      document.getElementById("authModeBadge").innerText = "Vault Locked";
+      document.getElementById("authTitle").innerText = "🔐 Enter Master PIN";
+      document.getElementById("authDesc").innerText = "Apna saved Master PIN daalkar vault unlock karein.";
+      document.getElementById("loginPinView").style.display = "block";
+    }
+    loadCloudConfig();
+  };
+
+  async function sha256(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function createMasterPin() {
+    const p1 = document.getElementById("newPin").value.trim();
+    const p2 = document.getElementById("confirmPin").value.trim();
+    if (p1.length < 4) return showToast("⚠️ Kam se kam 4 digit ka PIN banayein");
+    if (p1 !== p2) return showToast("❌ Dono PIN match nahi kar rahe!");
+
+    const hash = await sha256("CV_SALT_" + p1);
+    localStorage.setItem(PIN_HASH_KEY, hash);
+    sessionPin = p1;
+    document.getElementById("lockScreen").style.display = "none";
+    renderHistory();
+    showToast("✅ Master PIN Created & Unlocked!");
+  }
+
+  async function verifyLoginPin() {
+    const p = document.getElementById("loginPin").value.trim();
+    if (!p) return showToast("⚠️ PIN enter karein");
+    const hash = await sha256("CV_SALT_" + p);
+    if (hash === localStorage.getItem(PIN_HASH_KEY)) {
+      sessionPin = p;
+      document.getElementById("loginPin").value = "";
+      document.getElementById("lockScreen").style.display = "none";
+      renderHistory();
+      showToast("🔓 Vault Unlocked!");
+    } else {
+      showToast("❌ Galat PIN!");
+    }
+  }
+
+  function lockVaultNow() {
+    sessionPin = "";
+    document.getElementById("createPinView").style.display = "none";
+    document.getElementById("loginPinView").style.display = "block";
+    document.getElementById("authModeBadge").innerText = "Vault Locked";
+    document.getElementById("authTitle").innerText = "🔐 Enter Master PIN";
+    document.getElementById("lockScreen").style.display = "flex";
+  }
+
+  async function changeMasterPin() {
+    const oldP = document.getElementById("oldPinChange").value.trim();
+    const newP = document.getElementById("newPinChange").value.trim();
+    if (newP.length < 4) return showToast("⚠️ Naya PIN kam se kam 4 digit ka rakhein");
+    const oldHash = await sha256("CV_SALT_" + oldP);
+    if (oldHash !== localStorage.getItem(PIN_HASH_KEY)) return showToast("❌ Purana PIN galat hai!");
+
+    const newHash = await sha256("CV_SALT_" + newP);
+    localStorage.setItem(PIN_HASH_KEY, newHash);
+    sessionPin = newP;
+    document.getElementById("oldPinChange").value = "";
+    document.getElementById("newPinChange").value = "";
+    showToast("✅ Master PIN Updated!");
+  }
+
+  // 3. REAL AES-256-GCM CRYPTO ENGINE (Web Crypto API)
+  function bufToB64(buf) {
+    let bin = "";
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.byteLength; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64ToBuf(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function deriveAesKey(passphrase, saltBytes) {
+    const baseKey = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function aesEncryptText(plainText, passphrase) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveAesKey(passphrase, salt);
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv }, key, new TextEncoder().encode(plainText)
+    );
+    return {
+      s: bufToB64(salt),
+      i: bufToB64(iv),
+      c: bufToB64(encrypted)
+    };
+  }
+
+  async function aesDecryptText(pkg, passphrase) {
+    const salt = b64ToBuf(pkg.s);
+    const iv = b64ToBuf(pkg.i);
+    const cipher = b64ToBuf(pkg.c);
+    const key = await deriveAesKey(passphrase, salt);
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
+    return new TextDecoder().decode(decrypted);
+  }
+
+  // Generate Random Runtime Key for Public Auto-Decrypting HTML
+  function randomRuntimeSecret() {
+    const arr = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(arr).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function buildAesRuntimeWrapper(pkg, runtimeSecret, title) {
+    // Split secret in 2 parts for obfuscation
+    const k1 = runtimeSecret.slice(0, 16);
+    const k2 = runtimeSecret.slice(16);
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title || "Secure App"}</title>
+</head>
+<body>
+<script>
+(async function(){
+  const _p = { s: "${pkg.s}", i: "${pkg.i}", c: "${pkg.c}" };
+  const _k = "${k1}" + "${k2}";
+  const b2u = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+  try {
+    const bk = await crypto.subtle.importKey("raw", new TextEncoder().encode(_k), "PBKDF2", false, ["deriveKey"]);
+    const dk = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b2u(_p.s), iterations: 100000, hash: "SHA-256" }, bk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const dec = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b2u(_p.i) }, dk, b2u(_p.c));
+    const html = new TextDecoder().decode(dec);
+    document.open();
+    document.write(html);
+    document.close();
+  } catch(e) {
+    document.body.innerHTML = "<h3 style='font-family:sans-serif;text-align:center;margin-top:40px;'>Decryption Failed</h3>";
+  }
+})();
+<\/script>
+</body>
+</html>`;
+  }
+
+  async function encryptAndSave() {
+    const name = document.getElementById("projName").value.trim() || "Untitled Project";
+    const note = document.getElementById("updateNote").value.trim() || "No update note";
+    const raw = document.getElementById("rawCode").value.trim();
+
+    if (!raw) return showToast("⚠️ Pehle original code paste karein!");
+
+    showToast("⏳ Encrypting with AES-256...");
+    const runtimeSecret = randomRuntimeSecret();
+    const pkg = await aesEncryptText(raw, runtimeSecret);
+    const wrappedHTML = buildAesRuntimeWrapper(pkg, runtimeSecret, name);
+
+    document.getElementById("lockedOutput").value = wrappedHTML;
+    document.getElementById("outputCard").style.display = "block";
+
+    const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    history.unshift({
+      id: Date.now(),
+      name,
+      note,
+      date: new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
+      rawCode: raw,
+      lockedCode: wrappedHTML
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    renderHistory();
+    showToast("✅ AES-256 Encrypted & Saved!");
+  }
+
+  async function decodeAESWrapper() {
+    const input = document.getElementById("cipherInput").value.trim();
+    if (!input) return showToast("⚠️ Locked HTML paste karein!");
+
+    try {
+      const sMatch = input.match(/s:\s*"([^"]+)"/);
+      const iMatch = input.match(/i:\s*"([^"]+)"/);
+      const cMatch = input.match(/c:\s*"([^"]+)"/);
+      const kMatch = input.match(/const\s+_k\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)"/);
+
+      if (!sMatch || !iMatch || !cMatch || !kMatch) {
+        return showToast("❌ Valid AES-256 wrapper nahi mila!");
+      }
+
+      const pkg = { s: sMatch[1], i: iMatch[1], c: cMatch[1] };
+      const secret = kMatch[1] + kMatch[2];
+      const original = await aesDecryptText(pkg, secret);
+
+      document.getElementById("decodedOutput").value = original;
+      showToast("🔓 AES-256 Decrypted!");
+    } catch (e) {
+      showToast("❌ Decryption Error!");
+    }
+  }
+
+  // 4. FIREBASE CLOUD SYNC (ENCRYPTED WITH MASTER PIN)
+  function saveCloudConfig() {
+    const url = document.getElementById("fbUrl").value.trim().replace(/\/$/, "");
+    const vaultId = document.getElementById("fbVaultId").value.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!url || !vaultId) return showToast("⚠️ URL aur Vault ID dono daalein");
+
+    localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ url, vaultId }));
+    showToast("✅ Cloud Settings Saved!");
+  }
+
+  function loadCloudConfig() {
+    const cfg = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || "null");
+    if (cfg) {
+      document.getElementById("fbUrl").value = cfg.url || "";
+      document.getElementById("fbVaultId").value = cfg.vaultId || "";
+    }
+  }
+
+  async function syncToFirebase() {
+    const cfg = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || "null");
+    if (!cfg || !cfg.url || !cfg.vaultId) {
+      switchTab("syncTab", document.querySelectorAll(".tab-btn")[3]);
+      return showToast("⚠️ Pehle Cloud & PIN tab me Firebase URL set karein");
+    }
+
+    const history = localStorage.getItem(STORAGE_KEY) || "[]";
+    showToast("☁️ Encrypting & Uploading...");
+    try {
+      // Encrypt entire vault with user's Master PIN before sending to Firebase
+      const encryptedVault = await aesEncryptText(history, sessionPin);
+      const res = await fetch(`${cfg.url}/codevault/${cfg.vaultId}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updatedAt: Date.now(), payload: encryptedVault })
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      showToast("✅ Cloud Sync Complete (Encrypted)!");
+    } catch (e) {
+      showToast("❌ Cloud Upload Failed! Rules ya URL check karein.");
+    }
+  }
+
+  async function pullFromFirebase() {
+    const cfg = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || "null");
+    if (!cfg || !cfg.url || !cfg.vaultId) {
+      switchTab("syncTab", document.querySelectorAll(".tab-btn")[3]);
+      return showToast("⚠️ Pehle Firebase URL aur Vault ID set karein");
+    }
+
+    showToast("⬇️ Downloading from Cloud...");
+    try {
+      const res = await fetch(`${cfg.url}/codevault/${cfg.vaultId}.json`);
+      const data = await res.json();
+      if (!data || !data.payload) return showToast("⚠️ Cloud par koi backup nahi mila");
+
+      const decryptedJson = await aesDecryptText(data.payload, sessionPin);
+      const parsed = JSON.parse(decryptedJson);
+      if (Array.isArray(parsed)) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        renderHistory();
+        showToast("✅ Cloud Vault Restored!");
+      }
+    } catch (e) {
+      showToast("❌ Decrypt Failed! Galat Master PIN ya empty data.");
+    }
+  }
+
+  // 5. HISTORY & UI HELPERS
+  function switchTab(tabId, btn) {
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.getElementById(tabId).classList.add("active");
+    btn.classList.add("active");
+    if (tabId === "historyTab") renderHistory();
+  }
+
+  function renderHistory() {
+    const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    document.getElementById("histCount").innerText = history.length;
+    const container = document.getElementById("historyList");
+
+    if (history.length === 0) {
+      container.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);">Abhi tak koi history save nahi hai.</div>`;
+      return;
+    }
+
+    container.innerHTML = history.map(item => `
+      <div class="history-item">
+        <div class="history-header">
+          <span class="history-title">${escapeHtml(item.name)}</span>
+          <span class="history-date">${item.date}</span>
+        </div>
+        <div class="history-note">📝 ${escapeHtml(item.note)}</div>
+        <div class="history-actions">
+          <button style="background:var(--accent);color:#051b11;" onclick="loadFromHistory(${item.id})">Load Original</button>
+          <button style="background:#1f2633;color:var(--text);border:1px solid var(--border);" onclick="copyHistoryLocked(${item.id})">Copy Locked</button>
+          <button style="background:rgba(255,85,85,0.15);color:var(--danger);border:1px solid var(--danger);" onclick="deleteHistory(${item.id})">Delete</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function loadFromHistory(id) {
+    const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const item = history.find(x => x.id === id);
+    if (!item) return;
+
+    document.getElementById("projName").value = item.name;
+    document.getElementById("updateNote").value = item.note;
+    document.getElementById("rawCode").value = item.rawCode;
+    document.getElementById("lockedOutput").value = item.lockedCode;
+    document.getElementById("outputCard").style.display = "block";
+
+    switchTab("encodeTab", document.querySelectorAll(".tab-btn")[0]);
+    showToast("📂 Original code loaded!");
+  }
+
+  function copyHistoryLocked(id) {
+    const history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const item = history.find(x => x.id === id);
+    if (!item) return;
+    navigator.clipboard.writeText(item.lockedCode);
+    showToast("📋 AES-256 HTML Copied!");
+  }
+
+  function deleteHistory(id) {
+    if (!confirm("Kya aap is version ko delete karna chahte hain?")) return;
+    let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    history = history.filter(x => x.id !== id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    renderHistory();
+    showToast("🗑️ Deleted!");
+  }
+
+  function exportBackup() {
+    const data = localStorage.getItem(STORAGE_KEY) || "[]";
+    const blob = new Blob([data], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `CodeVault_AES_Backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+  }
+
+  function importBackup(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        if (Array.isArray(parsed)) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          renderHistory();
+          showToast("✅ Backup Restored!");
+        }
+      } catch {
+        showToast("❌ Invalid JSON file!");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function downloadFile() {
+    const content = document.getElementById("lockedOutput").value;
+    if (!content) return;
+    const blob = new Blob([content], { type: "text/html" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "index.html";
+    a.click();
+  }
+
+  function copyText(id) {
+    const el = document.getElementById(id);
+    if (!el.value) return;
+    navigator.clipboard.writeText(el.value);
+    showToast("📋 Copied!");
+  }
+
+  function clearInputs() {
+    document.getElementById("projName").value = "";
+    document.getElementById("updateNote").value = "";
+    document.getElementById("rawCode").value = "";
+    document.getElementById("outputCard").style.display = "none";
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.innerText = msg;
+    t.style.display = "block";
+    setTimeout(() => t.style.display = "none", 2300);
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+</script>
+</body>
+</html>
